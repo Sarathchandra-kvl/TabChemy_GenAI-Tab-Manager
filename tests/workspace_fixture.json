@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "title": "Orchard field notes",
+  "description": "A snapshot of fictional harvests, seasonal trends, and the crew’s next steps.",
+  "source_ids": ["source-1"],
+  "components": [
+    {"id": "overview-heading", "type": "heading", "span": "full", "source_ids": [], "props": {"text": "Season at a glance", "level": 2}},
+    {"id": "orchard-notes", "type": "text", "span": "full", "source_ids": [], "props": {"text": "Apples led the early harvest. Pears are expected to finish the season strong."}},
+    {"id": "total-harvest", "type": "metric", "span": "half", "source_ids": [], "props": {"label": "Total harvest", "value": "25 crates", "detail": "Across three varieties in the fictional orchard."}},
+    {"id": "harvest-share", "type": "pie_chart", "span": "half", "source_ids": [], "props": {"title": "Harvest share", "points": [{"label": "Apples", "value": 12}, {"label": "Pears", "value": 8}, {"label": "Plums", "value": 5}]}},
+    {"id": "harvest-totals", "type": "bar_chart", "span": "half", "source_ids": [], "props": {"title": "Crates by variety", "points": [{"label": "Apples", "value": 12}, {"label": "Pears", "value": 8}, {"label": "Plums", "value": 5}]}},
+    {"id": "weekly-progress", "type": "line_chart", "span": "half", "source_ids": [], "props": {"title": "Weekly harvest", "points": [{"label": "Week 1", "value": 4}, {"label": "Week 2", "value": 9}, {"label": "Week 3", "value": 12}]}},
+    {"id": "fruit-inventory", "type": "table", "span": "full", "source_ids": [], "props": {"title": "Fruit inventory", "columns": ["Variety", "Crates"], "rows": [["Apples", "12"], ["Pears", "8"], ["Plums", "5"]], "interactions": ["filter", "sort"]}},
+    {"id": "variety-comparison", "type": "comparison_table", "span": "half", "source_ids": [], "props": {"title": "Compare two varieties", "columns": ["Attribute", "Apple", "Pear"], "rows": [["Season", "Early", "Late"]], "interactions": []}},
+    {"id": "crew-checklist", "type": "checklist", "span": "half", "source_ids": [], "props": {"title": "Crew checklist", "items": [{"id": "count-crates", "label": "Count remaining crates", "checked": false}], "interaction": "toggle"}},
+    {"id": "season-timeline", "type": "timeline", "span": "half", "source_ids": [], "props": {"title": "Season timeline", "items": [{"date_label": "Week 1", "title": "First harvest", "text": "The crew collected apples from the north row."}]}},
+    {"id": "field-questions", "type": "accordion", "span": "half", "source_ids": [], "props": {"title": "Field questions", "items": [{"title": "What should we check next?", "text": "Inspect the remaining pears for ripeness."}], "interaction": "expand"}},
+    {"id": "research-notes", "type": "sources", "span": "full", "source_ids": ["source-1"], "props": {"title": "Source references"}}
+  ]
+}

@@ -1,153 +1,96 @@
-# GenTab: AI Tab Manager
+# Tabchemy
 
-## Overview
-GenTab is an intelligent Chrome extension and AI-powered workspace assistant designed to manage, analyze, and synthesize information from your open browser tabs. It acts as an autonomous research agent and dynamic dashboard generator, turning scattered browsing sessions into actionable insights and beautiful visual interfaces.
+Transform your tabs into interactive experiences.
 
-## Key Features
-- **Context-Aware Chat:** Chat directly with an AI that understands the context of all your open tabs.
-- **Proactive Tab Analysis:** Automatically analyzes your open tabs to suggest concrete next steps and generate to-do lists.
-- **Autonomous Deep Research:** Employs Firecrawl and Tavily to perform massive, exhaustive background research on requested topics.
-- **Dynamic Dashboard Generation:** Uses elite code generation (OpenAI) to dynamically build single-file React/Tailwind dashboards based on research data, applying aesthetics like "Google Disco" or "Cyberpunk".
-- **Intelligent Routing:** A LangGraph-based workflow routes your request to the appropriate agent (chat, research, or UI generation).
+Tabchemy is a Chrome side panel that uses the pages you select and the task you describe to generate an interactive workspace. Preview the excerpts before sharing them, then ask a question or create a workspace with tables, charts, and checklists tailored to the material.
 
-## System Architecture
+## Screenshots
+
+![Chrome side panel showing a selected tab and its source preview](docs/screenshots/tabchemy-panel.png)
+
+![Studio launch brief sample workspace showing a progress metric and charts](docs/screenshots/tabchemy-workspace.png)
+
+The panel screenshot uses a synthetic page served on localhost. The workspace screenshot shows the bundled fictional dataset.
+
+![Generated Hyderabad-to-Vietnam trip planning workspace beside the Tabchemy chat and its Open workspace button](docs/screenshots/tabchemy-generated-workspace.png)
+
+This generated workspace shows fare comparisons and source links alongside the chat that created it. The fares reflect the data shown at the time of capture.
+
+## Features
+
+- Select specific tabs and review the extracted text before sending it. Use source IDs to ask about one excerpt or compare several.
+- Ask follow-up questions within a session, or start a new chat to clear it. Web research runs when requested, and its results can be reused in a workspace.
+- Generate workspaces with sortable and filterable tables, charts with data tables, checklists, timelines, and accordions.
+- Open the bundled **Studio launch brief** sample without a backend or API key.
+
+## Architecture and implementation
 
 ```mermaid
-graph TD
-    A[Chrome Extension UI] -->|User Message & Tab Context| B[FastAPI Backend /chat]
-    
-    subgraph Browser Extension
-    A
-    CE[Content Extractor] -->|Scraped Text| A
-    end
-    
-    B --> C{LangGraph Router}
-    C -->|Analyze Intent| D[Analyze Tabs Node]
-    C -->|Search Intent| E[Deep Research Node]
-    C -->|Chat Intent| F[General Chat Node]
-    C -->|Dashboard Intent| E
-    
-    E -->|Search Results| G[Dashboard Generation Node]
-    
-    D --> H[Output Message]
-    F --> H
-    G --> I[React HTML Code]
-    I --> J[Save Static Dashboard]
-    J --> K[Return Dashboard URL]
-    
-    H --> L[Return JSON Response]
-    K --> L
-    L --> A
+flowchart LR
+    Tabs[Selected browser tabs] --> Preview[Local extraction and preview]
+    Preview --> Panel[Chrome side panel]
+    Panel -->|Message and reviewed sources| API[FastAPI]
+    API <-->|Bounded context| Memory[In-memory conversations]
+    API --> Graph{LangGraph intent routing}
+    Graph -->|Chat or analysis| Groq[Groq answer]
+    Graph -->|Explicit web authorization| Search[Tavily or optional Firecrawl]
+    Search -->|Research answer| Groq
+    Graph -->|Workspace request without new search| Model[Gemini by default]
+    Search -->|Workspace request with web authorization| Model
+    Model --> Schema[Pydantic workspace validation]
+    Schema -->|Validated JSON| Panel
+    Groq -->|Typed answer| Panel
+    Panel -->|Chrome session storage| Viewer[Bundled workspace viewer]
+    Sample[Bundled sample data] --> Viewer
 ```
 
-## Repository Structure
+The extension extracts text only from the tabs you select for preview. It skips common navigation, hidden elements, and form controls, and strips query strings and fragments from source URLs. Opening the panel makes no backend request. Review the preview before sending because visible text can still contain private information.
 
-```text
-Cynaptics_Google_Disco/
-├── manifest.json         # Chrome Extension configuration and permissions
-├── background.js         # Service worker for async tasks and direct Groq analysis
-├── content_extractor.js  # Content script to scrape and clean tab text (max 2000 chars)
-├── popup.html / .js / .css # Side panel UI for chat interaction
-├── dashboard.html / .js  # Basic built-in dashboard for viewing local analysis history
-└── server/
-    ├── main.py           # FastAPI server entry point
-    ├── agent.py          # LangGraph state machine, tool integration, and LLM logic
-    └── requirements.txt  # Python backend dependencies
+Explicit actions route directly. Other requests can use a structured Groq classifier. Web research requires separate authorization and receives the user's query without the selected-tab excerpts. Conversation history is bounded and held in memory. Browser-derived turns can be reused while the same reviewed selection is active.
+
+A model returns versioned JSON for a fixed set of workspace components. Pydantic checks the document and resolves source IDs against the references authorized for that turn. The extension renders the result with bundled DOM and SVG code. A content security policy blocks network connections from the viewer. Workspaces expire after 30 minutes in Chrome session storage and can be deleted from the viewer.
+
+Extraction can miss content in frames, canvas, or embedded viewers. Source IDs identify the evidence available to the model. Checking whether the evidence supports each generated claim remains future work. Conversation history clears when the server restarts, and workspace edits are outside this version.
+
+## Tech stack
+
+Chrome Manifest V3, JavaScript and CSS, Python, FastAPI, Pydantic, and LangGraph. Groq handles chat and routing. Tavily provides web research, with optional Firecrawl support. The generation adapters support Gemini, Groq, and OpenAI.
+
+## Local setup
+
+From the repository root on Windows with Python 3.14, prepare the unpacked extension.
+
+```powershell
+python -B .\scripts\prepare_extension.py
 ```
 
-## Technology Stack
+At `chrome://extensions/`, enable **Developer mode**, choose **Load unpacked**, and select `.extension-dev`. Open Tabchemy and choose **Open sample** to try the viewer. Rerun the packaging script and reload the extension after changing browser files.
 
-- **Backend:** Python, FastAPI, Uvicorn
-- **AI / ML:** LangChain, LangGraph, Groq API, OpenAI API
-- **Web Search/Scraping:** Firecrawl (Agent Mode), Tavily Search
-- **Frontend (Extension):** HTML, CSS, JavaScript (Vanilla), Chrome Extensions API (Manifest V3)
-- **Generated Dashboards:** React, TailwindCSS (via CDN), Google Fonts
+For live requests, install the backend dependencies and create the local environment file.
 
-## Installation
-
-### Prerequisites
-- Chrome Browser
-- Python 3.9+
-- API Keys for Groq, Tavily, Firecrawl, and OpenAI
-
-### Environment Creation
-1. Clone the repository.
-2. Navigate to the `server` directory.
-3. Create a `.env` file in the `server/` folder and add your API keys:
-   ```env
-   GROQ_API_KEY=your_groq_api_key
-   TAVILY_API_KEY=your_tavily_api_key
-   FIRECRAWL_API_KEY=your_firecrawl_api_key
-   OPENAI_API_KEY=your_openai_api_key
-   ```
-4. Install Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-### Chrome Extension Installation
-1. Open Chrome and go to `chrome://extensions/`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the root directory of this project (`Cynaptics_Google_Disco`).
-
-## Usage
-1. Start the FastAPI backend server:
-   ```bash
-   cd server
-   python main.py
-   ```
-   *The server will run on `http://0.0.0.0:8000`.*
-2. Open various web pages in your Chrome browser.
-3. Click the GenTab extension icon to open the side panel.
-4. Interact with the AI. Examples:
-   - *"Analyze my tabs and tell me what I should focus on."*
-   - *"Research the latest advancements in quantum computing and generate a dashboard."*
-
-## Detailed Workflow
-1. **User Input:** The user types a query into the side panel.
-2. **Context Gathering:** The extension queries all active tabs, using `content_extractor.js` to extract up to 2000 characters of clean text from each tab.
-3. **API Request:** The extension sends the query and tab context to the local FastAPI backend.
-4. **LangGraph Processing:** The `agent.py` router analyzes the intent. If it requires data, it fires the Firecrawl autonomous agent to perform deep web research.
-5. **Code Generation:** If a dashboard is requested, the research data is sent to the OpenAI coding agent to generate a single-file React/Tailwind web app.
-6. **Delivery:** The FastAPI server saves the HTML file locally and returns its URL. The extension automatically opens the new dashboard in a new tab.
-
-## Core Components
-- **Router Node (`agent.py`):** Determines whether the user needs chat, tab analysis, research, or dashboard generation based on context and prompts.
-- **Firecrawl Agent:** Acts as a massive, exhaustive research directive gatherer, extracting raw quantitative data and structured facts from the web.
-- **Generation Node (`agent.py`):** Acts as an "Elite Frontend Engineer". Chooses an aesthetic theme (Nexus, Cyberpunk, etc.) and generates a complete, self-contained HTML dashboard with React components and Tailwind styling.
-- **Content Extractor (`content_extractor.js`):** Intelligently removes junk (ads, menus) from web pages before extraction.
-
-## API Documentation
-### `POST /chat`
-**Description:** Main endpoint to interact with the GenTab agent.
-**Request Body:**
-```json
-{
-  "message": "Create a dashboard for AI news",
-  "tabs": [
-    { "id": 1, "title": "TechCrunch", "url": "https://techcrunch.com" }
-  ]
-}
-```
-**Response Body:**
-```json
-{
-  "response": "I've created your dashboard. Opening it now...",
-  "action": "open_dashboard",
-  "dashboard_url": "http://localhost:8000/dashboard/dashboard_1a2b3c4d.html"
-}
+```powershell
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -r .\server\requirements.txt
+if (-not (Test-Path .\server\.env)) { Copy-Item .\server\.env.example .\server\.env }
+notepad .\server\.env
 ```
 
-## Performance & Benchmarks
-No benchmark data was found in the repository logs or code. Performance will depend heavily on the response times of the third-party LLMs (Groq, OpenAI) and search APIs (Firecrawl, Tavily).
+Set `GROQ_API_KEY` and `TAVILY_API_KEY` in the ignored `server/.env`. Add `GEMINI_API_KEY` for default workspace generation. Set `DASHBOARD_PROVIDER` or `DASHBOARD_MODEL` to override the defaults. [Groq keys](https://console.groq.com/keys) · [Tavily dashboard](https://app.tavily.com/) · [Google AI Studio keys](https://aistudio.google.com/api-keys)
 
-## Development Guide
-- **Adding New Graph Nodes:** To add new capabilities, define a new node function in `server/agent.py` and add it to the `StateGraph` workflow. Update the `router_node` to handle intent detection.
-- **Modifying Extension UI:** The side panel is built with vanilla HTML/CSS (`popup.html`, `popup.css`). It can be extended directly without a build step.
-- **Dashboard Themes:** You can add new aesthetic themes to the `generation_node` prompt inside `agent.py`.
+```powershell
+& .\.venv\Scripts\python.exe -B -m uvicorn server.main:app --host 127.0.0.1 --port 8000
+```
 
-## Future Improvements
-- **Security:** Replace generic CORS settings (`allow_origins=["*"]`) with the specific Chrome extension ID in production.
-- **State Persistence:** Currently, the LangGraph state is transient per request. Implementing persistent memory across sessions would improve conversational context.
-- **Error Handling:** Add graceful fallbacks for when the OpenAI generation fails, possibly by using Groq for code generation as well.
+The API docs are at `http://localhost:8000/docs`. The regression suite passed 36 Python tests, 7 Node tests, and a Chrome end-to-end test. The Chrome test uses synthetic pages and a mock server, and verifies that opening the sample makes zero HTTP requests.
 
+```powershell
+& .\.venv\Scripts\python.exe -B -m unittest server.test_workspace server.test_generation server.test_browser_context server.test_conversation
+node --test .\tests\browser_context.test.mjs .\tests\chat_format.test.mjs .\tests\workspace_storage.test.mjs
+node .\tests\browser_context.chrome.cjs
+```
+
+## Acknowledgements
+
+Tabchemy builds on **Cynaptics Google Disco**, the original team project previously documented as **GenTab**. The initial project commits are credited to `kavyajshah240706`, and `SarathChandra` contributed documentation in `70ee7ed`.
+
+Subsequent development on `product-improvements` added source selection and preview, conversation memory, configurable generation providers, and the Tabchemy workspace viewer, branding, and offline sample.

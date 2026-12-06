@@ -2,13 +2,14 @@ fastapi
 uvicorn
 python-multipart
 langchain-groq
-langchain-google-genai
+google-genai>=3.7.0,<4
 langchain-anthropic
 langchain-community
 langchain-core
 langgraph
 tavily-python
 python-dotenv
-beautifulsoup4
 firecrawl-py
-langchain-openai
+groq
+httpx2>=2,<3
+openai

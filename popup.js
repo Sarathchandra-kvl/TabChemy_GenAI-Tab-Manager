@@ -1,207 +1,244 @@
+import { API_URL, createContextPicker } from './browser_context.mjs';
+import { renderMarkdown } from './chat_format.mjs';
+import { readWorkspace, removeWorkspaces, saveWorkspace, workspaceKey } from './workspace_storage.mjs';
+
 document.addEventListener('DOMContentLoaded', () => {
     const chatContainer = document.getElementById('chat-container');
+    const panelContent = document.querySelector('.panel-content');
     const userInput = document.getElementById('user-input');
     const sendBtn = document.getElementById('send-btn');
     const welcomeSection = document.getElementById('welcome-section');
-    const statusIndicator = document.getElementById('status-indicator');
+    const mode = document.getElementById('intent-select');
+    const workspaceStorage = chrome.storage.session;
+    let workspaceOwner = crypto.randomUUID();
+    const contextPicker = createContextPicker(document, chrome, fetch, scope => {
+        removeWorkspaces(workspaceStorage, record => record.sourceScope === scope).catch(() => {});
+    });
+    let sessionId = null;
+    let activeRequest = null;
+    let chatRevision = 0;
 
-    // Handle Suggestion Chips
-    const chips = document.querySelectorAll('.suggestion-chip');
-    chips.forEach(chip => {
+    document.querySelectorAll('.suggestion-chip').forEach(chip => {
         chip.addEventListener('click', () => {
-            const text = chip.getAttribute('data-input');
-            if (text) {
-                userInput.value = text;
-                userInput.focus();
-            }
+            userInput.value = chip.dataset.input;
+            mode.value = chip.dataset.intent || '';
+            userInput.focus();
         });
     });
 
-    // Auto-Start Analysis (Silent)
-    startAnalysis();
-
-    sendBtn.addEventListener('click', sendMessage);
-    userInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') sendMessage();
+    document.getElementById('new-chat-btn').addEventListener('click', async () => {
+        const previous = sessionId;
+        const previousOwner = workspaceOwner;
+        workspaceOwner = crypto.randomUUID();
+        const revision = ++chatRevision;
+        activeRequest?.abort();
+        activeRequest = null;
+        sessionId = null;
+        sendBtn.disabled = false;
+        userInput.value = '';
+        mode.value = '';
+        chatContainer.replaceChildren();
+        welcomeSection.hidden = false;
+        panelContent.scrollTop = 0;
+        contextPicker.clear();
+        userInput.focus();
+        removeWorkspaces(workspaceStorage, record => record.owner === previousOwner).catch(() => {
+            if (revision === chatRevision) appendMessage('Old workspaces could not be cleared. They will expire automatically.', 'error');
+        });
+        if (!previous) return;
+        try {
+            const response = await post('/sessions/reset', { session_id: previous });
+            if (!response.ok) throw new Error('Reset failed');
+        } catch {
+            if (revision === chatRevision) {
+                appendMessage('The new chat is separate. The server could not confirm deletion of the old chat.', 'error');
+            }
+        }
     });
 
-    async function startAnalysis() {
-        // Just pinging server to wake it up or get initial context if needed
-        chrome.tabs.query({}, async (tabs) => {
-            const tabData = tabs.map(t => ({
-                id: t.id,
-                title: t.title,
-                url: t.url
-            }));
-            try {
-                fetch('http://localhost:8000/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        message: "AUTO_ANALYZE_INIT",
-                        tabs: tabData
-                    })
-                }).catch(e => console.log("Silent analysis ping failed", e));
-            } catch (error) {
-                console.log("Server not ready");
-            }
+    sendBtn.addEventListener('click', sendMessage);
+    userInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) sendMessage();
+    });
+
+    function post(path, payload, signal) {
+        return fetch(API_URL + path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal,
         });
     }
 
     async function sendMessage() {
         const text = userInput.value.trim();
-        if (!text) return;
-
-        // 1. UI Updates
-        if (welcomeSection) {
-            welcomeSection.classList.add('hidden'); // Hide welcome screen on first message
-            welcomeSection.style.display = 'none'; // Ensure it's gone
+        if (!text || activeRequest) return;
+        const sources = contextPicker.sourcesForSend();
+        if (sources === null) {
+            appendMessage('Preview the selected sources before sending.', 'error');
+            document.getElementById('source-preview-button').focus();
+            return;
         }
-
+        const revision = chatRevision;
+        const scope = contextPicker.sourceScope();
+        const owner = workspaceOwner;
+        const intent = mode.value;
+        const controller = new AbortController();
+        activeRequest = controller;
+        sendBtn.disabled = true;
+        welcomeSection.hidden = true;
         appendMessage(text, 'user');
         userInput.value = '';
-
-        const loadingId = showLoading();
-
-        // 2. Data Gathering
-        chrome.tabs.query({}, async (tabs) => {
-            const tabData = tabs.map(t => ({ id: t.id, title: t.title, url: t.url }));
-            try {
-                const response = await fetch('http://localhost:8000/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: text, tabs: tabData })
-                });
-                const data = await response.json();
-
-                removeLoading(loadingId);
-                handleBackendResponse(data);
-
-            } catch (error) {
-                removeLoading(loadingId);
-                appendMessage("Error: Could not reach the GenTab Brain. Is the server running? 🚨", 'error');
-                console.error(error);
+        mode.value = '';
+        const loadingId = showLoading(intent);
+        try {
+            if (!sessionId) {
+                const session = await post('/sessions', {}, controller.signal);
+                const data = await session.json().catch(() => null);
+                if (revision !== chatRevision) return;
+                if (!session.ok || !data?.session_id) {
+                    appendMessage(data?.detail || 'A conversation could not be started.', 'error');
+                    return;
+                }
+                sessionId = data.session_id;
             }
-        });
-    }
-
-    function handleBackendResponse(data) {
-        // 1. Check for Actions (Dashboard/Download)
-        if (data.action === 'open_dashboard' && data.dashboard_url) {
-
-            // AUTO-OPEN dashboard in new tab!
-            chrome.tabs.create({ url: data.dashboard_url, active: true });
-
-            appendMessage(`
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: pulse 2s infinite;"></span>
-                        <span style="color: #34d399; font-weight: bold; font-size: 12px; text-transform: uppercase;">Dashboard Generated</span>
-                    </div>
-                    <span style="color: #cbd5e1; font-size: 14px;">I've opened the dashboard in a new tab.</span>
-                    <a href="${data.dashboard_url}" target="_blank" style="display: block; width: 100%; text-align: center; padding: 10px; border-radius: 12px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.2); color: #34d399; text-decoration: none; font-size: 12px; font-weight: bold; text-transform: uppercase; transition: all 0.2s;">
-                        Re-open Dashboard
-                    </a>
-                </div>
-            `, 'agent');
-
-            // Also append the text response if it's meaningful
-            if (data.response && !data.response.includes("opening it now")) {
+            const response = await post('/chat', {
+                message: text, sources, intent: intent || null,
+                session_id: sessionId, source_scope: scope,
+            }, controller.signal);
+            const data = await response.json().catch(() => null);
+            if (revision !== chatRevision) return;
+            if (!response.ok || !data || data.kind === 'error') {
+                const detail = typeof data?.detail === 'string' && data.detail
+                    ? data.detail
+                    : 'Tabchemy could not complete the request. Please try again.';
+                appendMessage(detail, 'error');
+                return;
+            }
+            if (data.kind === 'dashboard') {
+                if (data.action !== 'open_workspace' || data.workspace?.schema_version !== 1) {
+                    appendMessage('The backend did not return a compatible workspace.', 'error');
+                    return;
+                }
+                const workspaceScope = data.sources?.length ? scope : null;
+                const canOpen = () => revision === chatRevision &&
+                    (!workspaceScope || workspaceScope === contextPicker.sourceScope());
+                if (!canOpen()) {
+                    appendMessage('The source selection changed. Preview it again to create a workspace.', 'error');
+                    return;
+                }
+                let id;
+                try {
+                    id = await saveWorkspace(workspaceStorage, data.workspace, owner, workspaceScope);
+                } catch {
+                    if (revision === chatRevision) {
+                        appendMessage('The workspace could not be saved in this browser session.', 'error');
+                    }
+                    return;
+                }
+                if (!canOpen()) {
+                    await workspaceStorage.remove(workspaceKey(id)).catch(() => {});
+                    return;
+                }
+                await showWorkspace(id, canOpen);
+            } else if (typeof data.response === 'string') {
                 appendMessage(data.response, 'agent');
             }
-
-        } else {
-            // Normal Message
-            if (data.response) {
-                appendMessage(data.response, 'agent');
+        } catch {
+            if (revision === chatRevision) {
+                appendMessage('Could not reach Tabchemy. Start the local API to chat, or open the sample from New chat.', 'error');
+            }
+        } finally {
+            removeLoading(loadingId);
+            if (activeRequest === controller) {
+                activeRequest = null;
+                sendBtn.disabled = false;
             }
         }
+    }
+
+    async function showWorkspace(id, canOpen) {
+        const bubble = appendMessage('', 'agent');
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        const button = document.createElement('button');
+        button.className = 'button';
+        button.type = 'button';
+        button.textContent = 'Open workspace';
+        bubble.append(status, button);
+
+        async function open() {
+            button.disabled = true;
+            status.classList.remove('workspace-open-error');
+            status.textContent = 'Opening workspace…';
+            try {
+                const record = canOpen() ? await readWorkspace(workspaceStorage, id) : null;
+                if (!record || !canOpen()) {
+                    status.textContent = 'This workspace is no longer available. It may have expired, been deleted, or lost source access.';
+                    status.classList.add('workspace-open-error');
+                    return;
+                }
+                const url = chrome.runtime.getURL('workspace.html') + '#' + id;
+                await chrome.tabs.create({ url, active: true });
+                status.textContent = 'Workspace opened in a new tab.';
+            } catch {
+                status.textContent = 'Could not open the workspace in Chrome. Select Open workspace to try again.';
+                status.classList.add('workspace-open-error');
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        button.addEventListener('click', open);
+        await open();
     }
 
     function appendMessage(text, sender) {
-        const div = document.createElement('div');
-        div.className = `message-row ${sender}`;
-
-        const isAgent = sender === 'agent';
-        const isError = sender === 'error';
-
-        // Avatar
-        const avatar = isAgent ?
-            `<div class="avatar">
-                <svg class="avatar-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-             </div>` :
-            (sender === 'user' ? `` : `<div class="avatar" style="background: rgba(239, 68, 68, 0.2);"><span style="color:#ef4444; font-weight:bold;">!</span></div>`);
-
-
-        // Bubble Style
-        const bubbleClass = `bubble ${sender === 'user' ? 'user' : 'agent'}`;
-
-        div.innerHTML = `
-            ${isAgent || isError ? avatar : ''}
-            <div class="${bubbleClass}">
-                ${parseMarkdown(text)}
-            </div>
-        `;
-
-        chatContainer.appendChild(div);
-        chatContainer.scrollTop = chatContainer.scrollHeight;
+        const row = document.createElement('div');
+        row.className = `message-row ${sender}`;
+        if (sender === 'agent') {
+            const avatar = document.createElement('div');
+            avatar.className = 'avatar';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('aria-hidden', 'true');
+            icon.setAttribute('focusable', 'false');
+            icon.setAttribute('class', 'avatar-icon');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            const bolt = document.createElementNS(icon.namespaceURI, 'path');
+            bolt.setAttribute('fill', 'none');
+            bolt.setAttribute('stroke', 'currentColor');
+            bolt.setAttribute('stroke-width', '2');
+            bolt.setAttribute('d', 'M13 10V3L4 14h7v7l9-11h-7z');
+            icon.append(bolt);
+            avatar.append(icon);
+            row.append(avatar);
+        }
+        const bubble = document.createElement('div');
+        bubble.className = `bubble ${sender === 'user' ? 'user' : 'agent'}`;
+        if (sender === 'agent') renderMarkdown(document, bubble, text);
+        else bubble.textContent = text;
+        row.append(bubble);
+        chatContainer.append(row);
+        panelContent.scrollTop = panelContent.scrollHeight;
+        return bubble;
     }
 
-    function showLoading() {
-        const id = 'loading-' + Date.now();
-        const div = document.createElement('div');
-        div.id = id;
-        div.className = "message-row agent";
-        div.innerHTML = `
-            <div class="avatar" style="opacity: 0.7;">
-               <svg class="avatar-icon" style="animation: pulse 1s infinite;" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-            </div>
-            <div class="bubble agent" style="display: flex; align-items: center; gap: 6px; padding: 14px;">
-                <span style="width: 6px; height: 6px; background: #a78bfa; border-radius: 50%; animation: bounce 1s infinite;"></span>
-                <span style="width: 6px; height: 6px; background: #e879f9; border-radius: 50%; animation: bounce 1s infinite 0.2s;"></span>
-                <span style="width: 6px; height: 6px; background: #22d3ee; border-radius: 50%; animation: bounce 1s infinite 0.4s;"></span>
-            </div>
-            <style>
-                @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-            </style>
-        `;
-        chatContainer.appendChild(div);
-        chatContainer.scrollTop = chatContainer.scrollHeight;
-        return id;
+    function showLoading(intent) {
+        const progress = {
+            analysis: 'Reading selected sources…',
+            research: 'Researching the web…',
+            dashboard: 'Building your workspace…',
+        };
+        const row = appendMessage(progress[intent] || 'Preparing a reply…', 'agent').parentElement;
+        row.classList.add('loading');
+        row.id = 'loading-' + crypto.randomUUID();
+        row.setAttribute('role', 'status');
+        return row.id;
     }
 
     function removeLoading(id) {
         const el = document.getElementById(id);
         if (el) el.remove();
-    }
-
-    // Basic Markdown Parser for Chat
-    function parseMarkdown(text) {
-        if (!text) return '';
-
-        // Links
-        let html = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
-
-        // Bold
-        html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-
-        // Code blocks (inline)
-        html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-        // Lists
-        html = html.replace(/^\s*-\s+(.*)/gm, '<li>$1</li>');
-        if (html.includes('<li>')) {
-            // Very basic wrapping checks
-            if (!html.includes('<ul>')) {
-                html = html.replace(/(<li.*<\/li>)/s, '<ul>$1</ul>');
-            }
-        }
-
-        // Newlines to <br> (only if not already in block tags?)
-        // Simple replace is safer for chat bubbles
-        html = html.replace(/\n/g, '<br>');
-
-        return html;
     }
 
 });

@@ -1,1 +1,6 @@
 server/.env
+.venv/
+__pycache__/
+server/static/
+server/research_logs/
+.extension-dev/

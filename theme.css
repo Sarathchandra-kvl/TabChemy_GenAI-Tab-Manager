@@ -1,0 +1,26 @@
+﻿:root {
+    color-scheme: light;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --ink: #241d32;
+    --muted: #62586f;
+    --accent: #573686;
+    --accent-hover: #45266f;
+    --lavender: #f0e9fa;
+    --canvas: #f7f5f2;
+    --surface: #fff;
+    --line: #e1dce7;
+    --gold: #f1c38e;
+    --error: #a32d4b;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--canvas); color: var(--ink); }
+a { color: var(--accent); text-underline-offset: .2em; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 750; letter-spacing: -.045em; }
+.brand-mark { display: block; width: 32px; height: 32px; flex: 0 0 auto; }
+.button { color: var(--ink); text-decoration: none; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 11px; font-weight: 650; line-height: 1.3; }
+.button:hover { border-color: #b395d7; }
+.button:disabled { cursor: default; opacity: .6; }

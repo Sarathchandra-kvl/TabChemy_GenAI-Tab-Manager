@@ -1,103 +1,68 @@
-<!DOCTYPE html>
-<html lang="en" class="dark">
-
+﻿<!doctype html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>GenTab Intelligence</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tabchemy</title>
+    <link rel="stylesheet" href="theme.css">
     <link rel="stylesheet" href="popup.css">
-    <!-- Removed Tailwind CDN and Remote Fonts to comply with CSP -->
 </head>
-
-<body class="app-container">
-
-    <!-- Background Gradients -->
-    <div class="bg-gradient-1"></div>
-    <div class="bg-gradient-2"></div>
-
-    <!-- Header -->
+<body>
     <header class="header">
-        <div class="header-left">
-            <div class="logo-container">
-                <svg class="icon-logo" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                </svg>
-            </div>
-            <div>
-                <h1 class="app-title">GenTab</h1>
-                <div class="status-container">
-                    <span class="status-dot"></span>
-                    <span class="status-text" id="status-indicator">ONLINE</span>
-                </div>
-            </div>
-        </div>
-        <button id="settings-btn" class="icon-btn">
-            <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 6h16M4 12h16m-7 6h7" />
-            </svg>
-        </button>
+        <div class="brand"><img class="brand-mark" src="icons/tabchemy.svg" alt="">Tabchemy</div>
+        <button id="new-chat-btn" class="button" type="button"><span aria-hidden="true">＋</span> New chat</button>
     </header>
 
-    <!-- Main Content Area -->
-    <main class="main-content" id="chat-container">
-
-        <!-- Welcome / Analysis Section -->
-        <div id="welcome-section" class="welcome-section fade-in">
-            <div class="hero-icon-wrapper">
-                <div class="hero-glow"></div>
-                <div class="hero-icon-container">
-                    <!-- Animated Ring -->
-                    <svg class="ring-animation" viewBox="0 0 100 100">
-                        <circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1"
-                            stroke-dasharray="10 10" />
-                    </svg>
-                    <div class="hero-emoji">✨</div>
-                </div>
+    <div class="panel-content">
+        <section id="welcome-section" class="welcome-section" aria-labelledby="welcome-title">
+            <div class="welcome-copy">
+                <h1 id="welcome-title">Transform your tabs into interactive experiences.</h1>
+                <p>Choose the pages you want to share, then ask a question or build a workspace.</p>
+                <a class="sample-link" id="sample-link" href="workspace.html#sample" target="_blank" rel="noopener">Open sample <span aria-hidden="true">↗</span></a>
+                <span class="sample-note">No API key needed</span>
             </div>
-
-            <div class="welcome-text">
-                <h2>How can I help?</h2>
-                <p>I have access to your open tabs.</p>
+            <div class="chips-grid" aria-label="Suggested actions">
+                <button class="suggestion-chip" data-intent="analysis" data-input="Summarize my selected sources">Summarize sources</button>
+                <button class="suggestion-chip" data-intent="dashboard" data-input="Visualize my selected sources in a dashboard">Build a workspace</button>
+                <button class="suggestion-chip" data-intent="research" data-input="Research on the web: ">Research the web</button>
+                <button class="suggestion-chip" data-input="Create a project plan">Plan a project</button>
             </div>
+        </section>
 
-            <!-- Suggestion Chips -->
-            <div class="chips-grid">
-                <button class="suggestion-chip" data-input="Visualize my tabs in a dashboard">
-                    <span class="chip-icon">📊</span>
-                    <span class="chip-text">Visualize Tabs</span>
-                </button>
-                <button class="suggestion-chip" data-input="Research this topic deep">
-                    <span class="chip-icon">🧬</span>
-                    <span class="chip-text">Deep Research</span>
-                </button>
-                <button class="suggestion-chip" data-input="Summarize my work context">
-                    <span class="chip-icon">📝</span>
-                    <span class="chip-text">Summarize Work</span>
-                </button>
-                <button class="suggestion-chip" data-input="Create a project plan">
-                    <span class="chip-icon">🚀</span>
-                    <span class="chip-text">Project Plan</span>
-                </button>
+        <details class="source-picker" open>
+            <summary>Browser sources <span id="source-count">0 selected</span></summary>
+            <div class="source-tools">
+                <label><input type="checkbox" id="source-select-all" disabled> Select all eligible</label>
+                <button type="button" id="source-refresh" class="button">Refresh tabs</button>
             </div>
-        </div>
+            <div id="source-list" class="source-list" aria-label="Open tabs"></div>
+            <button type="button" id="source-preview-button" class="button" disabled>Preview selected sources</button>
+            <p id="source-status" role="status">Loading tabs…</p>
+            <div class="source-preview" id="source-preview" aria-label="Source payload preview"></div>
+        </details>
 
-    </main>
+        <main class="main-content" id="chat-container" aria-label="Conversation"></main>
+    </div>
 
-    <!-- Input Area -->
     <footer class="input-footer">
+        <label class="chat-mode">Mode
+            <select id="intent-select">
+                <option value="">Auto</option>
+                <option value="chat">Chat</option>
+                <option value="analysis">Analyze sources</option>
+                <option value="research">Research web</option>
+                <option value="dashboard">Create dashboard</option>
+            </select>
+        </label>
         <div class="input-wrapper">
-            <div class="input-glow"></div>
-            <input type="text" id="user-input" placeholder="Ask GenTab..." class="text-input">
-            <button id="send-btn" class="send-btn">
-                <svg class="icon-xs" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12h14M12 5l7 7-7 7" />
+            <input id="user-input" type="text" aria-label="Message" placeholder="Ask Tabchemy…" maxlength="4000" class="text-input">
+            <button id="send-btn" class="send-btn" type="button" aria-label="Send message">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7"/>
                 </svg>
             </button>
         </div>
     </footer>
-
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
 </body>
-
 </html>
